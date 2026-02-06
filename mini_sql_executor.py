@@ -252,9 +252,36 @@ class Evaluator:
             return fn(*args)
 
         if isinstance(expr, TrimCall):
-            # Base code intentionally incomplete for TRIM to create a moderate-difficulty task.
-            # The fix is expected to implement TRIM behavior here and/or via registry mapping.
-            raise ExecuteError("TRIM is parsed but not implemented in evaluator")
+            # Implement TRIM behavior for parsed TrimCall nodes.
+            # Evaluate target and optional chars, coerce to str, then apply mode.
+            target_val = self.eval(expr.target)
+            target_s = str(target_val)
+
+            # Helper to perform trimming when chars provided (may be empty string)
+            if expr.chars is None:
+                # whitespace trimming
+                if expr.mode == "BOTH":
+                    return target_s.strip()
+                if expr.mode == "LEADING":
+                    return target_s.lstrip()
+                if expr.mode == "TRAILING":
+                    return target_s.rstrip()
+                raise ExecuteError(f"Unknown TRIM mode: {expr.mode}")
+
+            # chars provided: evaluate chars expression
+            chars_val = self.eval(expr.chars)
+            chars_s = str(chars_val)
+            if chars_s == "":
+                # per spec: empty chars -> no trimming
+                return target_s
+
+            if expr.mode == "BOTH":
+                return target_s.strip(chars_s)
+            if expr.mode == "LEADING":
+                return target_s.lstrip(chars_s)
+            if expr.mode == "TRAILING":
+                return target_s.rstrip(chars_s)
+            raise ExecuteError(f"Unknown TRIM mode: {expr.mode}")
 
         raise ExecuteError(f"Unknown expression node: {type(expr).__name__}")
 
@@ -281,11 +308,33 @@ class MiniExecutor:
         self._parser = MiniParser()
 
         # Dialect-specific function registry
+        # Define BigQuery TRIM function to support direct FuncCall("TRIM", ...)
+        def _bigquery_trim(*args: Any) -> str:
+            # Accepts 1 or 2 args: TRIM(value) or TRIM(value, chars)
+            if len(args) == 0:
+                raise ExecuteError("TRIM requires arguments")
+            if len(args) > 2:
+                raise ExecuteError("TRIM accepts at most 2 arguments")
+
+            value = args[0]
+            s = str(value)
+
+            if len(args) == 1:
+                # whitespace trim both ends
+                return s.strip()
+
+            # two-arg form: TRIM(value, chars)
+            chars = args[1]
+            chars_s = str(chars)
+            if chars_s == "":
+                return s
+            return s.strip(chars_s)
+
         self._dialect_functions: Dict[str, Dict[str, Callable[..., Any]]] = {
             "bigquery": {
                 "LOWER": lambda s: str(s).lower(),
                 "UPPER": lambda s: str(s).upper(),
-                # TRIM intentionally missing to reproduce feature gap
+                "TRIM": _bigquery_trim,
             }
         }
         self._resolver = FunctionResolver(self._dialect_functions)
