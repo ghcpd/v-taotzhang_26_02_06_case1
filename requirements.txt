@@ -1,0 +1,2 @@
+# Minimal runtime dependencies for mini_sql_executor
+# No external dependencies required for core functionality

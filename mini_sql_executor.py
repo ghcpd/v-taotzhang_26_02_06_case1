@@ -252,11 +252,49 @@ class Evaluator:
             return fn(*args)
 
         if isinstance(expr, TrimCall):
-            # Base code intentionally incomplete for TRIM to create a moderate-difficulty task.
-            # The fix is expected to implement TRIM behavior here and/or via registry mapping.
-            raise ExecuteError("TRIM is parsed but not implemented in evaluator")
+            return self._eval_trim(expr)
 
         raise ExecuteError(f"Unknown expression node: {type(expr).__name__}")
+
+    def _eval_trim(self, trim_call: TrimCall) -> str:
+        """
+        Evaluates TRIM call with support for BigQuery variants:
+          - TRIM(value) -> trim whitespace on both ends
+          - TRIM(value, chars) -> trim specified characters on both ends
+          - TRIM([BOTH|LEADING|TRAILING] chars FROM value) -> trim with direction
+        """
+        target = str(self.eval(trim_call.target))
+        mode = trim_call.mode.upper()
+
+        # Validate mode
+        if mode not in ("BOTH", "LEADING", "TRAILING"):
+            raise ExecuteError(f"Invalid TRIM mode: {mode}")
+
+        # If no chars specified, trim whitespace
+        if trim_call.chars is None:
+            chars_to_trim = None
+        else:
+            chars_to_trim = str(self.eval(trim_call.chars))
+            # If chars is empty string, return target as-is (no trimming)
+            if not chars_to_trim:
+                return target
+
+        if chars_to_trim is None:
+            # Trim whitespace using built-in strip methods
+            if mode == "BOTH":
+                return target.strip()
+            elif mode == "LEADING":
+                return target.lstrip()
+            elif mode == "TRAILING":
+                return target.rstrip()
+        else:
+            # Trim specific characters
+            if mode == "BOTH":
+                return target.strip(chars_to_trim)
+            elif mode == "LEADING":
+                return target.lstrip(chars_to_trim)
+            elif mode == "TRAILING":
+                return target.rstrip(chars_to_trim)
 
 
 # -----------------------------
