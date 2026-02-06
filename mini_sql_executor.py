@@ -252,9 +252,26 @@ class Evaluator:
             return fn(*args)
 
         if isinstance(expr, TrimCall):
-            # Base code intentionally incomplete for TRIM to create a moderate-difficulty task.
-            # The fix is expected to implement TRIM behavior here and/or via registry mapping.
-            raise ExecuteError("TRIM is parsed but not implemented in evaluator")
+            target_val = str(self.eval(expr.target))
+            chars_val = str(self.eval(expr.chars)) if expr.chars is not None else None
+            
+            if expr.mode == "BOTH":
+                if chars_val is None or chars_val == "":
+                    return target_val.strip()
+                else:
+                    return target_val.strip(chars_val)
+            elif expr.mode == "LEADING":
+                if chars_val is None or chars_val == "":
+                    return target_val.lstrip()
+                else:
+                    return target_val.lstrip(chars_val)
+            elif expr.mode == "TRAILING":
+                if chars_val is None or chars_val == "":
+                    return target_val.rstrip()
+                else:
+                    return target_val.rstrip(chars_val)
+            else:
+                raise ExecuteError(f"Unknown TRIM mode: {expr.mode}")
 
         raise ExecuteError(f"Unknown expression node: {type(expr).__name__}")
 
