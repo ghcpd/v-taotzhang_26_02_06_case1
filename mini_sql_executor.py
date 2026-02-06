@@ -234,8 +234,7 @@ class Evaluator:
 
     IMPORTANT:
       - FuncCall is resolved via resolver + evaluated args
-      - TrimCall is NOT executed (yet) in this base code and will raise ExecuteError
-        to simulate "feature missing" and to force changes across evaluator+registry.
+      - TrimCall is now fully implemented for BigQuery TRIM support
     """
 
     def __init__(self, resolver: FunctionResolver, dialect: str) -> None:
@@ -252,11 +251,52 @@ class Evaluator:
             return fn(*args)
 
         if isinstance(expr, TrimCall):
-            # Base code intentionally incomplete for TRIM to create a moderate-difficulty task.
-            # The fix is expected to implement TRIM behavior here and/or via registry mapping.
-            raise ExecuteError("TRIM is parsed but not implemented in evaluator")
+            return self._eval_trim(expr)
 
         raise ExecuteError(f"Unknown expression node: {type(expr).__name__}")
+
+    def _eval_trim(self, expr: TrimCall) -> str:
+        """
+        Evaluates TRIM expression according to BigQuery semantics.
+        
+        Supported forms:
+          - TRIM(value)
+          - TRIM(value, chars)
+          - TRIM([BOTH|LEADING|TRAILING] chars FROM value)
+        """
+        # Evaluate target and chars expressions
+        target = self.eval(expr.target)
+        target_str = str(target)
+        
+        # Get characters to trim
+        chars_str = " " if expr.chars is None else str(self.eval(expr.chars))
+        
+        # Validate mode
+        mode = expr.mode.upper()
+        if mode not in ("BOTH", "LEADING", "TRAILING"):
+            raise ExecuteError(f"Unsupported TRIM mode: {mode}")
+        
+        # Handle empty chars string - no trimming
+        if chars_str == "":
+            return target_str
+        
+        # Trim based on mode
+        if mode == "BOTH":
+            # Trim from both ends
+            return target_str.strip(chars_str)
+        elif mode == "LEADING":
+            # Trim from left only
+            while target_str and target_str[0] in chars_str:
+                target_str = target_str[1:]
+            return target_str
+        elif mode == "TRAILING":
+            # Trim from right only
+            while target_str and target_str[-1] in chars_str:
+                target_str = target_str[:-1]
+            return target_str
+        
+        # Should never reach here
+        raise ExecuteError(f"Unsupported TRIM mode: {mode}")
 
 
 # -----------------------------

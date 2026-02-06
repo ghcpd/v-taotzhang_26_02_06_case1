@@ -1,0 +1,2 @@
+# Runtime dependencies for mini_sql_executor
+# No external dependencies required beyond Python standard library
